@@ -317,6 +317,7 @@
 
   /* 2) 触摸拖动 */
   stage.addEventListener('pointerdown', function(ev){
+    if (ev.pointerType === 'touch') return;   /* 触摸交给下面的 touch 事件 */
     S.dragging = true; S.velY = 0; S.usingPointer = false;
     S.lastX = ev.clientX; S.lastY = ev.clientY; S.lastT = Date.now();
     stage.classList.add('dragging');
@@ -330,8 +331,14 @@
     stage.classList.remove('dragging');
     S.velY = 0;
   }
-  stage.addEventListener('pointerup', endDrag);
-  stage.addEventListener('pointercancel', endDrag);
+  stage.addEventListener('pointerup', function(ev){
+    if (ev.pointerType === 'touch') return;
+    endDrag();
+  });
+  stage.addEventListener('pointercancel', function(ev){
+    if (ev.pointerType === 'touch') return;
+    endDrag();
+  });
 
   stage.addEventListener('pointerleave', function(ev){
     if (ev.pointerType === 'touch') return;
@@ -347,21 +354,59 @@
     hideHint();
   }, { passive: false });
 
-  var pinch0 = 0;
+  /* ===== 触摸：单指转动 / 双指捏合缩放 ===== */
+  var tX = 0, tY = 0, tPinch = 0, tMode = 0;   /* tMode: 0=无 1=单指 2=双指 */
+
   function tdist(t){
     var dx = t[0].clientX - t[1].clientX, dy = t[0].clientY - t[1].clientY;
     return Math.sqrt(dx * dx + dy * dy);
   }
+
   stage.addEventListener('touchstart', function(ev){
-    if (ev.touches.length === 2) pinch0 = tdist(ev.touches);
-  }, { passive: true });
-  stage.addEventListener('touchmove', function(ev){
-    if (ev.touches.length === 2){
-      var d = tdist(ev.touches);
-      if (pinch0 > 0){ S.trZoom = clamp(S.trZoom * (d / pinch0), 0.74, 1.5); pinch0 = d; }
+    S.usingPointer = false;
+    S.velY = 0;
+    hideHint();
+    if (ev.touches.length >= 2){
+      tMode = 2;
+      tPinch = tdist(ev.touches);
+    } else {
+      tMode = 1;
+      tX = ev.touches[0].clientX;
+      tY = ev.touches[0].clientY;
     }
-  }, { passive: true });
-  stage.addEventListener('touchend', function(){ pinch0 = 0; }, { passive: true });
+    ev.preventDefault();
+  }, { passive: false });
+
+  stage.addEventListener('touchmove', function(ev){
+    if (tMode === 2 && ev.touches.length >= 2){
+      var d = tdist(ev.touches);
+      if (tPinch > 0){
+        S.trZoom = clamp(S.trZoom * (d / tPinch), 0.74, 1.5);
+        tPinch = d;
+      }
+      ev.preventDefault();
+      return;
+    }
+    if (tMode === 1 && ev.touches.length === 1){
+      var p0 = ev.touches[0];
+      var dx = p0.clientX - tX, dy = p0.clientY - tY;
+      tX = p0.clientX; tY = p0.clientY;
+      S.trY = clamp(S.trY + dx * 0.55, -MAX_RY, MAX_RY);
+      S.trX = clamp(S.trX - dy * 0.32, -MAX_RX, MAX_RX);
+      S.velY = dx * 0.55 * 0.18;
+      ev.preventDefault();
+    }
+  }, { passive: false });
+
+  function touchEnd(ev){
+    if (ev.touches.length === 0){
+      tMode = 0; tPinch = 0;
+    } else if (ev.touches.length === 1){
+      tMode = 1; tX = ev.touches[0].clientX; tY = ev.touches[0].clientY; tPinch = 0;
+    }
+  }
+  stage.addEventListener('touchend', touchEnd, { passive: true });
+  stage.addEventListener('touchcancel', touchEnd, { passive: true });
 
   /* 4) 键盘 */
   window.addEventListener('keydown', function(ev){
